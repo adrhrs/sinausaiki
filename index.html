@@ -154,16 +154,18 @@ class DCLogic {
   }
 }
 
+const SND = {"hoot-sleepy":[0.0,1.02],"hoot-curious":[1.17,0.46],"stretch":[1.781,0.588],"launch":[2.519,0.81],"cloth-flutter":[3.479,0.8],"land-soft":[4.429,0.409],"page-rustle":[4.988,0.557],"squish-hoot-a":[5.696,0.581],"squish-hoot-b":[6.427,0.35],"squish-hoot-c":[6.927,0.548],"toss-whistle":[7.625,0.773],"cloth-whip":[8.548,0.45],"bubble-bloop":[9.148,0.17],"owl-babble":[9.468,1.245],"sash-whirl":[10.863,1.023],"cape-landing":[12.036,0.71],"muffled-giggle":[12.896,0.925],"light-spin":[13.971,0.558],"button-tok":[14.679,0.27],"book-clap":[15.099,0.35],"logo-taps":[15.599,1.1],"logo-tune":[16.849,1.65],"logo-fall":[18.649,0.65],"wink-bell":[19.449,1.05],"idea-ting":[20.649,1.35],"flower-notes":[22.149,1.55],"ready-tune":[23.849,1.65],"spark":[25.649,0.65]};
+const CUE = {"0":[["logo-taps",0.36,0.4],["hoot-sleepy",0.858,0.5],["hoot-curious",1.221,0.6],["stretch",1.95,0.4],["launch",2.18,0.6],["cloth-flutter",2.8,0.45],["page-rustle",3.894,0.3],["land-soft",4.323,0.8],["logo-tune",4.36,0.7]],"1":[["wink-bell",1.78,0.25],["light-spin",2.38,0.3],["land-soft",2.94,0.45],["page-rustle",4.29,0.3]],"2":[["book-clap",0.577,0.7],["toss-whistle",0.875,0.4],["logo-fall",1.27,0.45],["cloth-whip",1.45,0.5],["land-soft",1.963,0.7],["bubble-bloop",2.1,0.55],["owl-babble",2.32,0.6],["wink-bell",5.305,0.3]],"3":[["idea-ting",0.3,0.4],["sash-whirl",0.875,0.4],["launch",1.65,0.35],["cape-landing",2.08,0.75],["bubble-bloop",2.24,0.4],["flower-notes",2.37,0.5],["muffled-giggle",6.1,0.45]]};
 class Component extends DCLogic {
 state = { s: 0, f: 0, ph: 0 ? 'done' : 'wait', vis: 'vT', bye: false, bk: true, b: 0, t: 'assets/splash-still.webp', k: 'assets/meet-still.webp', w: 'assets/welcome-still.webp' };
 componentDidMount() {
-this.alive = true; this.auto = false; this.token = 0; this.cache = {}; this.urls = [];
+this.alive = true; this.auto = false; this.token = 0; this.cache = {}; this.urls = []; this.soundInit();
 this.mq = window.matchMedia('(prefers-reduced-motion: reduce)');
 this.onMq = () => this.begin();
 this.mq.addEventListener('change', this.onMq);
 this.begin();
 }
-componentWillUnmount() { this.alive = false; this.token++; this.mq.removeEventListener('change', this.onMq); this.urls.forEach((u) => URL.revokeObjectURL(u)); }
+componentWillUnmount() { this.alive = false; this.token++; if (this.ctx) this.ctx.close().catch(() => {}); this.mq.removeEventListener('change', this.onMq); this.urls.forEach((u) => URL.revokeObjectURL(u)); }
 begin() { if (0 === 0) this.start(); else if (0 === 1) this.home(); else this.enter(0, true); }
 wait(ms) { return new Promise((r) => setTimeout(r, ms)); }
 get(id) {
@@ -175,30 +177,57 @@ try { const u = URL.createObjectURL(await this.get(id)); this.urls.push(u); if (
 }
 async ready(id) { const im = new Image(); im.src = await this.url(id); try { await im.decode(); } catch (e) {} return this.url(id); }
 ok(tk) { return this.alive && tk === this.token; }
-async start() {
-const tk = ++this.token;
+soundInit() {
+this.grps = []; this.hn = 0;
+this.buf = (async () => {
+for (const id of ['sounds.mp3']) {
+try { const r = await fetch('assets/' + id); if (r.ok) return await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await r.arrayBuffer()); } catch (e) {}
+}
+return null;
+})();
+}
+wake() {
+try { this.ctx = this.ctx || new (window.AudioContext || window.webkitAudioContext)(); if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); } catch (e) {}
+}
+hush() { this.grps.forEach((g) => g.gain.setTargetAtTime(0, this.ctx.currentTime, .03)); this.grps = []; }
+sound(list, loose) {
+const x = this.ctx; if (!x) return;
+const t0 = performance.now(), g = x.createGain(); g.connect(x.destination); if (!loose) this.grps.push(g);
+Promise.all([this.buf, x.resume()]).then(([b]) => {
+if (!b || !this.alive || (!loose && !this.grps.includes(g))) return;
+const late = (performance.now() - t0) / 1000, now = x.currentTime;
+list.forEach(([k, a, v]) => {
+const d = a - late; if (d < (loose ? -.4 : -.08)) return;
+const s = x.createBufferSource(), q = x.createGain(); s.buffer = b; q.gain.value = v; s.connect(q); q.connect(g); s.start(now + Math.max(0, d), SND[k][0], SND[k][1]);
+});
+}).catch(() => {});
+}
+async start(tuned) {
+const tk = ++this.token; this.hush();
 if (this.mq.matches) { this.setState({ s: 1, f: 1, ph: 'done', vis: 'vW', w: 'assets/welcome-still.webp', bye: false, b: 0 }); return; }
 this.setState({ s: 0, f: 0, ph: 'wait', vis: 'vT', t: 'assets/splash-still.webp', bye: false, bk: false, b: 0 });
 this.get('welcome-loop.webp').catch(() => {});
 const t = await this.ready('splash-in.webp'); if (!this.ok(tk)) return;
-this.setState({ ph: 'run', t: t });
+this.setState({ ph: 'run', t: t }); this.sound(CUE[0].slice(tuned === true ? 1 : 0));
 await this.wait(4950); if (!this.ok(tk)) return;
-this.home(false);
+this.home(false, true);
 }
-async home(bk = true) {
-const tk = ++this.token, from = this.state.s;
+async home(bk = true, flow) {
+const tk = ++this.token, from = this.state.s; if (!flow) this.hush();
 this.setState({ s: 1, f: from, ph: 'done', bk: bk, b: 0, bye: bk && from > 1 });
 if (this.mq.matches) { this.setState({ vis: 'vW', bye: false }); return; }
+if (bk) this.sound([['logo-taps', .36, .4]]);
 const [w] = await Promise.all([this.url('welcome-loop.webp'), this.wait(bk && from > 1 ? 120 : 0)]); if (!this.ok(tk)) return;
-this.setState({ w: w, bye: false }); this.setState({ vis: 'vW' });
+this.setState({ w: w, bye: false }); this.setState({ vis: 'vW' }); this.sound(CUE[1]);
 ['meet-in.webp', 'meet-loop.webp'].forEach((x) => this.get(x).catch(() => {}));
 if (this.auto) { await this.wait(9900); if (this.ok(tk)) this.enter(2); }
 }
 async enter(n, first) {
+this.hush();
 const tk = ++this.token, from = first ? n - 1 : this.state.s, IN = n === 2 ? 'meet-in.webp' : 'questions-in.webp', LP = n === 2 ? 'meet-loop.webp' : 'questions-loop.webp', ST = n === 2 ? 'meet-still.webp' : 'questions-still.webp', ms = n === 2 ? 2475 : 2772;
 if (this.mq.matches) { this.setState({ s: n, f: from, ph: 'done', vis: 'vK', k: 'assets/' + ST, bye: false, b: 0 }); return; }
 if (first) { await Promise.all([this.get(IN), this.get(LP)]).catch(() => {}); if (!this.ok(tk)) return; }
-this.setState({ s: n, f: from, ph: 'done', bye: true, bk: false, b: 0 });
+this.setState({ s: n, f: from, ph: 'done', bye: true, bk: false, b: 0 }); this.sound(CUE[n]);
 const [t] = await Promise.all([this.url(IN), this.wait(115)]); if (!this.ok(tk)) return;
 this.setState({ t: t, vis: 'vT', bye: false });
 this.get(LP).catch(() => {}); if (n === 2) ['questions-in.webp', 'questions-loop.webp'].forEach((x) => this.get(x).catch(() => {}));
@@ -209,24 +238,27 @@ await this.wait(170); if (!this.ok(tk)) return;
 this.setState({ vis: 'vK' });
 if (this.auto) { await this.wait(n === 2 ? 7000 : 7800); if (this.ok(tk)) this.step(n + 1); }
 }
-step(n) { if (n > 3 || n === 0) this.start(); else if (n === 1) this.home(); else this.enter(n); }
+step(n) { if (n > 3 || n === 0) this.start(n > 3); else if (n === 1) this.home(); else this.enter(n); }
 renderVals() {
 const { s, f, ph, vis, bye, bk, b, t, k, w } = this.state;
-const user = (n) => () => { this.auto = false; this.step(n); };
+const tok = (...more) => { this.auto = false; this.wake(); this.sound([['button-tok', 0, .7], ...more], true); };
+const user = (n) => () => { tok(n > 3 ? ['ready-tune', .06, .6] : ['spark', .12, n > s ? .22 : 0]); this.step(n); };
 return {
 cls: 'L ' + (s === 0 ? ph : 'done') + ' s' + s + ' f' + f + ' ' + vis + (bye ? ' bye' : '') + (bk ? ' bk' : '') + (b ? (b % 2 ? ' bA' : ' bB') : ''),
 t, k, w, alt: s === 2 ? 'Saki the owl waves hello in her batik sash' : 'Saki the owl plays the study hero in her batik cape',
 label: ['Start learning', 'Start learning', 'Nice to meet you', 'I’m ready'][s],
 tapLabel: s === 0 ? 'Skip the intro' : 'Tap Saki',
 next: user(s + 1), back: user(s - 1),
-hold: () => { this.auto = false; },
-tap: () => { this.auto = false; if (s === 0) this.home(false); else this.setState({ b: b + 1 }); }
+hold: () => tok(),
+tap: () => { if (s === 0) { tok(); this.home(false); return; } this.auto = false; this.wake(); this.sound([['squish-hoot-' + 'abc'[this.hn++ % 3], 0, .6]], true); this.setState({ b: b + 1 }); }
 };
 }
 }
 
 const app = new Component();
 stage.addEventListener('click', (e) => { const b = e.target.closest('[data-on]'); if (b) app.vals[b.dataset.on](); });
+app.wake();
+for (const e of ['pointerdown', 'touchend', 'keydown']) addEventListener(e, () => app.wake(), true);
 app.render(); app.componentDidMount();
 function fit() {
   const w = innerWidth, h = innerHeight, pad = w >= 600 ? 24 : 0, k = Math.min((w) / 390, (h - pad * 2) / 844);
